@@ -1,6 +1,5 @@
 import calendar
 from collections import defaultdict
-import csv
 from datetime import datetime, timedelta, timezone
 import os
 
@@ -148,7 +147,7 @@ class Budget(db.Model):
 
 
 # ----------------------------------------------------------------------
-# HELPER FUNCTION
+# HELPER FUNCTIONS
 # ----------------------------------------------------------------------
 def get_current_student():
     """Retrieves current logged in student from session."""
@@ -156,6 +155,27 @@ def get_current_student():
     if not student_id:
         return None
     return Student.query.get(student_id)
+
+
+def get_active_days(transactions, now):
+    """Calculates active tracking days since the first transaction this month."""
+    if not transactions:
+        return 1
+
+    dates = []
+    for tx in transactions:
+        try:
+            dates.append(
+                datetime.strptime(tx.created_at, "%Y-%m-%d %H:%M:%S").date()
+            )
+        except Exception:
+            continue
+
+    if not dates:
+        return 1
+
+    first_tx_date = min(dates)
+    return max(1, (now.date() - first_tx_date).days + 1)
 
 
 # ----------------------------------------------------------------------
@@ -238,7 +258,11 @@ def set_budget():
         return redirect(url_for("login"))
 
     student_id = student.student_id
-    new_amount = float(request.form.get("total_budget", 500.0))
+
+    try:
+        new_amount = float(request.form.get("total_budget", 500.0))
+    except (TypeError, ValueError):
+        new_amount = 500.0
 
     student_budget = Budget.query.filter_by(student_id=student_id).first()
 
@@ -335,17 +359,22 @@ def show_dashboard():
         else 0.0
     )
 
-    avg_daily_spend = (
-        total_spent / days_passed if days_passed > 1 and total_spent > 0 else 0
-    )
+    # Calculate daily burn rate from active tracking days
+    active_days = get_active_days(transactions, now)
+    avg_daily_spend = total_spent / active_days if total_spent > 0 else 0.0
 
-    if avg_daily_spend > 0 and remaining_balance > 0:
-        days_until_pokai = int(remaining_balance // avg_daily_spend)
-        pokai_dt = now + timedelta(days=days_until_pokai)
-        pokai_date_str = pokai_dt.strftime("%Y-%m-%d")
-    elif remaining_balance <= 0:
+    if remaining_balance <= 0:
         days_until_pokai = 0
         pokai_date_str = "Already Pokai!"
+    elif avg_daily_spend > 0:
+        days_until_pokai = int(remaining_balance // avg_daily_spend)
+        if days_until_pokai >= days_left_in_month:
+            pokai_date_str = (
+                f"Safe (Beyond {now.strftime('%b')} {total_days_in_month})"
+            )
+        else:
+            pokai_dt = now + timedelta(days=days_until_pokai)
+            pokai_date_str = pokai_dt.strftime("%Y-%m-%d")
     else:
         days_until_pokai = days_left_in_month
         pokai_date_str = "Safe for now"
@@ -431,8 +460,8 @@ def show_history():
         return redirect(url_for("login"))
 
     student_id = student.student_id
-    flow_type = request.args.get("flow_type", "")
-    category = request.args.get("category", "")
+    flow_type = request.args.get("flow_type", "").strip()
+    category = request.args.get("category", "").strip()
     search_query = request.args.get("search", "").strip()
 
     query = Transaction.query.filter_by(student_id=student_id)
@@ -565,9 +594,8 @@ def add_transaction():
 
     remaining_balance = (total_budget + total_income) - total_spent
 
-    avg_daily_spend = (
-        total_spent / days_passed if days_passed > 1 and total_spent > 0 else 0
-    )
+    active_days = get_active_days(transactions, now)
+    avg_daily_spend = total_spent / active_days if total_spent > 0 else 0.0
 
     days_until_pokai = (
         int(remaining_balance // avg_daily_spend)
@@ -607,19 +635,21 @@ def legacy_dashboard(student_id):
 @app.route("/add-transaction/<int:student_id>", methods=["GET", "POST"])
 def legacy_add_transaction(student_id):
     session["student_id"] = student_id
+    if request.method == "POST":
+        return add_transaction()
     return redirect(url_for("add_transaction"))
 
 
 @app.route("/history/<int:student_id>")
 def legacy_history(student_id):
     session["student_id"] = student_id
-    return redirect(url_for("show_history"))
+    return redirect(url_for("show_history", **request.args))
 
 
 @app.route("/set-budget/<int:student_id>", methods=["POST"])
 def legacy_set_budget(student_id):
     session["student_id"] = student_id
-    return redirect(url_for("show_dashboard"))
+    return set_budget()
 
 
 @app.route("/export-csv/<int:student_id>")
