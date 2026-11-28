@@ -1,3 +1,4 @@
+import math
 import calendar
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -367,8 +368,8 @@ def show_dashboard():
         days_until_pokai = 0
         pokai_date_str = "Already Pokai!"
     elif avg_daily_spend > 0:
-        days_until_pokai = int(remaining_balance // avg_daily_spend)
-        if days_until_pokai >= days_left_in_month:
+        days_until_pokai = math.ceil(remaining_balance / avg_daily_spend)
+        if days_until_pokai > (total_days_in_month - now.day):
             pokai_date_str = (
                 f"Safe (Beyond {now.strftime('%b')} {total_days_in_month})"
             )
@@ -598,7 +599,7 @@ def add_transaction():
     avg_daily_spend = total_spent / active_days if total_spent > 0 else 0.0
 
     days_until_pokai = (
-        int(remaining_balance // avg_daily_spend)
+        math.ceil(remaining_balance / avg_daily_spend)
         if avg_daily_spend > 0 and remaining_balance > 0
         else 0
     )
