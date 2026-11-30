@@ -243,6 +243,37 @@ def signup():
     return render_template("signup.html")
 
 
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        new_password = request.form.get("new_password") or request.form.get(
+            "password", ""
+        )
+        confirm_password = request.form.get("confirm_password")
+
+        if confirm_password is not None and new_password != confirm_password:
+            return render_template(
+                "forgot_password.html", error="Passwords do not match."
+            )
+
+        student = Student.query.filter_by(username=username).first()
+
+        if not student:
+            return render_template(
+                "forgot_password.html", error="Username not found."
+            )
+
+        student.password = generate_password_hash(
+            new_password, method="scrypt"
+        )
+        db.session.commit()
+
+        return redirect(url_for("login"))
+
+    return render_template("forgot_password.html")
+
+
 @app.route("/logout")
 def logout():
     session.clear()
@@ -367,18 +398,22 @@ def show_dashboard():
     if remaining_balance <= 0:
         days_until_pokai = 0
         pokai_date_str = "Already Pokai!"
+        pokai_status = "danger"
     elif avg_daily_spend > 0:
         days_until_pokai = math.ceil(remaining_balance / avg_daily_spend)
         if days_until_pokai > (total_days_in_month - now.day):
             pokai_date_str = (
                 f"Safe (Beyond {now.strftime('%b')} {total_days_in_month})"
             )
+            pokai_status = "safe"
         else:
             pokai_dt = now + timedelta(days=days_until_pokai)
             pokai_date_str = pokai_dt.strftime("%Y-%m-%d")
+            pokai_status = "danger" if days_until_pokai <= 2 else "warning"
     else:
         days_until_pokai = days_left_in_month
         pokai_date_str = "Safe for now"
+        pokai_status = "safe"
 
     highest_expense = None
     lowest_expense = None
@@ -430,6 +465,7 @@ def show_dashboard():
         "current_spent": total_spent,
         "remaining_budget": remaining_balance,
         "pokai_date": pokai_date_str,
+        "pokai_status": pokai_status,
         "days_left": days_until_pokai,
         "recommended_daily_limit": round(recommended_daily_limit, 2),
         "chart_labels": chart_labels,
