@@ -349,6 +349,12 @@ def show_dashboard():
     effective_budget = total_budget + total_income
     remaining_balance = effective_budget - total_spent
 
+    budget_left_pct = (
+        max(0, min(100, round((remaining_balance / effective_budget) * 100)))
+        if effective_budget > 0
+        else 0
+    )
+
     sorted_txs = []
     for tx in transactions:
         try:
@@ -464,6 +470,7 @@ def show_dashboard():
         "total_income": total_income,
         "current_spent": total_spent,
         "remaining_budget": remaining_balance,
+        "budget_left_pct": budget_left_pct,
         "pokai_date": pokai_date_str,
         "pokai_status": pokai_status,
         "days_left": days_until_pokai,

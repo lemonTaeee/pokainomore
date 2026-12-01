@@ -96,20 +96,44 @@
                 </div>
 
                 <!-- 2. Remaining Balance Card -->
-                <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center space-x-4">
-                    <div
-                        class="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M3 10h18M7 15h1m4 0h1m-7 4h12a2 2 0 002-2V7a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z">
-                            </path>
-                        </svg>
+                {% if data.budget_left_pct <= 20 %}
+                    {% set ring_color = "text-rose-500" %}
+                {% elif data.budget_left_pct <= 50 %}
+                    {% set ring_color = "text-amber-500" %}
+                {% else %}
+                    {% set ring_color = "text-emerald-600" %}
+                {% endif %}
+
+                <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
+                    <div class="flex items-center space-x-4">
+                        <div
+                            class="w-12 h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M3 10h18M7 15h1m4 0h1m-7 4h12a2 2 0 002-2V7a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z">
+                                </path>
+                            </svg>
+                        </div>
+                        <div>
+                            <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Remaining Balance
+                            </p>
+                            <p class="text-xl font-extrabold text-slate-800">RM {{ "%.2f"|format(data.remaining_budget) }}
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Remaining Balance
-                        </p>
-                        <p class="text-xl font-extrabold text-slate-800">RM {{ "%.2f"|format(data.remaining_budget) }}
-                        </p>
+
+                    <!-- Circular Budget Percentage Ring -->
+                    <div class="relative w-12 h-12 flex items-center justify-center shrink-0"
+                        title="{{ data.budget_left_pct }}% of budget remaining">
+                        <svg class="w-12 h-12 -rotate-90" viewBox="0 0 36 36">
+                            <path class="text-slate-100" stroke-width="3.6" stroke="currentColor" fill="none"
+                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                            <path class="{{ ring_color }} transition-all duration-500"
+                                stroke-dasharray="{{ data.budget_left_pct }}, 100" stroke-width="3.6"
+                                stroke-linecap="round" stroke="currentColor" fill="none"
+                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                        </svg>
+                        <span class="absolute text-[10px] font-extrabold text-slate-700">{{ data.budget_left_pct }}%</span>
                     </div>
                 </div>
 
