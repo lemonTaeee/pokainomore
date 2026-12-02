@@ -24,7 +24,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
       <div>
         <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Transaction History</h1>
-        <p class="text-sm text-slate-500 mt-1">Review, filter, edit, or remove your recorded income and expenses.</p>
+        <p class="text-sm text-slate-500 mt-1">Review, filter, edit or remove your recorded income and expenses.</p>
       </div>
 
       <div class="flex items-center gap-3">
@@ -83,13 +83,16 @@
             class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0A3222]"
           >
             <option value="All" {% if not selected_category or selected_category == 'All' %}selected{% endif %}>All Categories</option>
-            <option value="Food" {% if selected_category == 'Food' %}selected{% endif %}>Food</option>
-            <option value="Transport" {% if selected_category == 'Transport' %}selected{% endif %}>Transport</option>
+            <option value="Food" {% if selected_category == 'Food & Drink' %}selected{% endif %}>Food & Drink</option>
+            <option value="Reward" {% if selected_category == 'Self-Reward' %}selected{% endif %}>Self-Reward</option>
+            <option value="Transport" {% if selected_category == 'Transportation' %}selected{% endif %}>Transportation</option>
             <option value="Entertainment" {% if selected_category == 'Entertainment' %}selected{% endif %}>Entertainment</option>
             <option value="Shopping" {% if selected_category == 'Shopping' %}selected{% endif %}>Shopping</option>
             <option value="Education" {% if selected_category == 'Education' %}selected{% endif %}>Education</option>
             <option value="Utilities" {% if selected_category == 'Utilities' %}selected{% endif %}>Utilities</option>
+            <option value="Groceries" {% if selected_category == 'Groceries' %}selected{% endif %}>Groceries</option>
             <option value="General" {% if selected_category == 'General' %}selected{% endif %}>General</option>
+            <option value="Yuran" {% if selected_category == 'Yuran' %}selected{% endif %}>Yuran</option>
             <option value="Income" {% if selected_category == 'Income' %}selected{% endif %}>Income</option>
           </select>
         </div>
