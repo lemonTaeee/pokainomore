@@ -1,7 +1,7 @@
-import math
 import calendar
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import math
 import os
 
 from flask import (
@@ -14,6 +14,8 @@ from flask import (
     url_for,
 )
 from flask_sqlalchemy import SQLAlchemy
+import numpy as np
+from sklearn.linear_model import LinearRegression
 from sqlalchemy.engine.url import make_url
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -148,7 +150,7 @@ class Budget(db.Model):
 
 
 # ----------------------------------------------------------------------
-# HELPER FUNCTIONS
+# HELPER FUNCTIONS & MACHINE LEARNING PREDICTION ENGINE
 # ----------------------------------------------------------------------
 def get_current_student():
     """Retrieves current logged in student from session."""
@@ -158,25 +160,105 @@ def get_current_student():
     return Student.query.get(student_id)
 
 
-def get_active_days(transactions, now):
-    """Calculates active tracking days since the first transaction this month."""
-    if not transactions:
-        return 1
+def predict_pokai_ml(
+    transactions, total_budget, remaining_balance, now, total_days_in_month, days_left_in_month
+):
+    """
+    Trains a scikit-learn LinearRegression model on the student's daily
+    balance trajectory to predict the exact Pokai (zero-balance) date.
+    """
+    expense_txs = [t for t in transactions if t.transaction_type != "Income"]
 
-    dates = []
+    # Case 1: Already out of funds
+    if remaining_balance <= 0:
+        total_spent = sum(t.amount for t in expense_txs)
+        return {
+            "days_until_pokai": 0,
+            "pokai_date_str": "Already Pokai!",
+            "pokai_status": "danger",
+            "avg_daily_spend": round(total_spent, 2),
+        }
+
+    # Case 2: No expenses recorded yet
+    if not expense_txs:
+        return {
+            "days_until_pokai": days_left_in_month,
+            "pokai_date_str": "Safe for now",
+            "pokai_status": "safe",
+            "avg_daily_spend": 0.0,
+        }
+
+    # Parse transaction dates and determine active tracking window
+    parsed_txs = []
     for tx in transactions:
         try:
-            dates.append(
-                datetime.strptime(tx.created_at, "%Y-%m-%d %H:%M:%S").date()
-            )
+            tx_date = datetime.strptime(
+                tx.created_at, "%Y-%m-%d %H:%M:%S"
+            ).date()
         except Exception:
-            continue
+            tx_date = now.date()
+        change = tx.amount if tx.transaction_type == "Income" else -tx.amount
+        parsed_txs.append((tx_date, change))
 
-    if not dates:
-        return 1
+    first_tx_date = min(d for d, _ in parsed_txs)
+    active_days = max(1, (now.date() - first_tx_date).days + 1)
 
-    first_tx_date = min(dates)
-    return max(1, (now.date() - first_tx_date).days + 1)
+    # Aggregate net cash-flow per active day index (1 .. active_days)
+    daily_net = defaultdict(float)
+    for tx_date, change in parsed_txs:
+        day_idx = max(1, (tx_date - first_tx_date).days + 1)
+        daily_net[day_idx] += change
+
+    # Build time-series arrays: Day 0 = initial budget, Day 1..N = daily balances
+    day_indices = [0]
+    balance_history = [float(total_budget)]
+    running_bal = float(total_budget)
+
+    for d in range(1, active_days + 1):
+        running_bal += daily_net[d]
+        day_indices.append(d)
+        balance_history.append(running_bal)
+
+    # Reshape into 2D feature matrix X and 1D target vector y for scikit-learn
+    X = np.array(day_indices, dtype=float).reshape(-1, 1)
+    y = np.array(balance_history, dtype=float)
+
+    # Fit Ordinary Least Squares Linear Regression model
+    lr_model = LinearRegression()
+    lr_model.fit(X, y)
+
+    slope = float(lr_model.coef_[0])          # Daily rate of balance change (RM/day)
+    intercept = float(lr_model.intercept_)    # Fitted starting balance (RM)
+
+    # If slope >= 0 (income exceeds expenses), balance is not depleting
+    if slope >= 0:
+        total_spent = sum(t.amount for t in expense_txs)
+        return {
+            "days_until_pokai": days_left_in_month,
+            "pokai_date_str": "Safe for now",
+            "pokai_status": "safe",
+            "avg_daily_spend": round(total_spent / active_days, 2),
+        }
+
+    # Solve fitted linear equation (0 = slope * x_zero + intercept) for zero-balance day
+    avg_daily_burn = abs(slope)
+    x_zero = -intercept / slope
+    days_until_pokai = max(1, math.ceil(x_zero - active_days))
+
+    if days_until_pokai > (total_days_in_month - now.day):
+        pokai_date_str = f"Safe (Beyond {now.strftime('%b')} {total_days_in_month})"
+        pokai_status = "safe"
+    else:
+        pokai_dt = now + timedelta(days=days_until_pokai)
+        pokai_date_str = pokai_dt.strftime("%Y-%m-%d")
+        pokai_status = "danger" if days_until_pokai <= 2 else "warning"
+
+    return {
+        "days_until_pokai": days_until_pokai,
+        "pokai_date_str": pokai_date_str,
+        "pokai_status": pokai_status,
+        "avg_daily_spend": round(avg_daily_burn, 2),
+    }
 
 
 # ----------------------------------------------------------------------
@@ -397,29 +479,15 @@ def show_dashboard():
         else 0.0
     )
 
-    # Calculate daily burn rate from active tracking days
-    active_days = get_active_days(transactions, now)
-    avg_daily_spend = total_spent / active_days if total_spent > 0 else 0.0
-
-    if remaining_balance <= 0:
-        days_until_pokai = 0
-        pokai_date_str = "Already Pokai!"
-        pokai_status = "danger"
-    elif avg_daily_spend > 0:
-        days_until_pokai = math.ceil(remaining_balance / avg_daily_spend)
-        if days_until_pokai > (total_days_in_month - now.day):
-            pokai_date_str = (
-                f"Safe (Beyond {now.strftime('%b')} {total_days_in_month})"
-            )
-            pokai_status = "safe"
-        else:
-            pokai_dt = now + timedelta(days=days_until_pokai)
-            pokai_date_str = pokai_dt.strftime("%Y-%m-%d")
-            pokai_status = "danger" if days_until_pokai <= 2 else "warning"
-    else:
-        days_until_pokai = days_left_in_month
-        pokai_date_str = "Safe for now"
-        pokai_status = "safe"
+    # Run scikit-learn Linear Regression prediction
+    ml_result = predict_pokai_ml(
+        transactions=transactions,
+        total_budget=total_budget,
+        remaining_balance=remaining_balance,
+        now=now,
+        total_days_in_month=total_days_in_month,
+        days_left_in_month=days_left_in_month,
+    )
 
     highest_expense = None
     lowest_expense = None
@@ -471,9 +539,9 @@ def show_dashboard():
         "current_spent": total_spent,
         "remaining_budget": remaining_balance,
         "budget_left_pct": budget_left_pct,
-        "pokai_date": pokai_date_str,
-        "pokai_status": pokai_status,
-        "days_left": days_until_pokai,
+        "pokai_date": ml_result["pokai_date_str"],
+        "pokai_status": ml_result["pokai_status"],
+        "days_left": ml_result["days_until_pokai"],
         "recommended_daily_limit": round(recommended_daily_limit, 2),
         "chart_labels": chart_labels,
         "chart_values": chart_values,
@@ -482,7 +550,7 @@ def show_dashboard():
         "lowest_expense": lowest_expense,
         "top_category": top_category,
         "days_left_in_month": days_left_in_month,
-        "avg_daily_spend": round(avg_daily_spend, 2),
+        "avg_daily_spend": ml_result["avg_daily_spend"],
     }
 
     return render_template(
@@ -638,20 +706,20 @@ def add_transaction():
 
     remaining_balance = (total_budget + total_income) - total_spent
 
-    active_days = get_active_days(transactions, now)
-    avg_daily_spend = total_spent / active_days if total_spent > 0 else 0.0
-
-    days_until_pokai = (
-        math.ceil(remaining_balance / avg_daily_spend)
-        if avg_daily_spend > 0 and remaining_balance > 0
-        else 0
+    ml_result = predict_pokai_ml(
+        transactions=transactions,
+        total_budget=total_budget,
+        remaining_balance=remaining_balance,
+        now=now,
+        total_days_in_month=total_days_in_month,
+        days_left_in_month=days_left_in_month,
     )
 
     transaction_data = {
         "remaining_budget": round(remaining_balance, 2),
         "days_left_in_month": days_left_in_month,
-        "avg_daily_spend": round(avg_daily_spend, 2),
-        "days_left": days_until_pokai,
+        "avg_daily_spend": ml_result["avg_daily_spend"],
+        "days_left": ml_result["days_until_pokai"],
     }
 
     return render_template(
