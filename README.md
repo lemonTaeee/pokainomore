@@ -10,7 +10,9 @@ A financial tracking web application designed for university students to manage 
 - **Spending Trends:** Displays daily balance changes throughout the active month using an interactive line chart.
 - **Quick Analytics:** Shows the highest expense, lowest expense and top spending category for the current month.
 - **Survival Mode:** Provides a recommended daily spending limit to help users manage their remaining budget.
+- **Preview Simulator:** Provides a overview of what will happended to your budget if you make a purchase.
 - **Timezone Synchronisation:** Uses Malaysia Time (MYT / UTC+8) for transaction timestamps.
+
 
 ## Tech Stack
 

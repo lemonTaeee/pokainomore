@@ -1,0 +1,123 @@
+<!-- Shared Right-Side Preview Panel for Auth Pages -->
+<div class="hidden lg:flex lg:w-1/2 bg-[#0A3222] text-white relative overflow-hidden flex-col justify-between p-12">
+  <!-- Subtle Decorative Glow -->
+  <div class="absolute -top-24 -right-24 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+  <div class="absolute -bottom-24 -left-24 w-96 h-96 bg-emerald-400/10 rounded-full blur-3xl pointer-events-none"></div>
+
+  <!-- Top Tagline -->
+  <div class="relative z-10 max-w-md">
+    <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-emerald-900/80 text-emerald-200 border border-emerald-700/60 mb-6">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      ML-Powered Student Budget Forecasting
+    </span>
+    <h2 class="text-3xl font-bold tracking-tight leading-snug text-white">
+      Know your exact <span class="text-emerald-300">pokai date</span> before your wallet hits zero.
+    </h2>
+    <p class="mt-3 text-sm text-emerald-100/80 leading-relaxed">
+      PokaiNoMore analyses your daily spending using Linear Regression to predict when your monthly allowance will run out and sets a safe daily spending limit.
+    </p>
+  </div>
+
+  <!-- Center Dashboard Preview Mockup -->
+  <div class="relative z-10 my-8 space-y-4 max-w-lg">
+    <!-- Top Preview Card: Budget Ring + Pokai Status -->
+    <div class="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-5 shadow-xl">
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <p class="text-xs uppercase tracking-wider text-emerald-200/80 font-semibold">Remaining Balance</p>
+          <p class="text-2xl font-bold text-white mt-1">RM 370.00</p>
+          <p class="text-xs text-emerald-200/70 mt-0.5">of RM 500.00 monthly allowance</p>
+
+          <div class="mt-3 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/30">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span class="text-xs font-medium text-emerald-200">Safe • Daily Limit: RM 18.50/day</span>
+          </div>
+        </div>
+
+        <!-- Circular Progress Ring -->
+        <div class="relative w-20 h-20 flex items-center justify-center shrink-0">
+          <svg class="w-20 h-20 -rotate-90" viewBox="0 0 36 36">
+            <path
+              class="text-white/15"
+              stroke-width="3.5"
+              stroke="currentColor"
+              fill="none"
+              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+            />
+            <path
+              class="text-emerald-400"
+              stroke-dasharray="74, 100"
+              stroke-width="3.5"
+              stroke-linecap="round"
+              stroke="currentColor"
+              fill="none"
+              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+            />
+          </svg>
+          <span class="absolute text-sm font-bold text-white">74%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Preview Card: Balance Trajectory Line -->
+    <div class="bg-white/10 backdrop-blur-md border border-white/15 rounded-2xl p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <p class="text-xs font-semibold text-white">Balance Trajectory &amp; Linear Forecast</p>
+          <p class="text-[11px] text-emerald-200/70">Actual balance vs. predicted burn slope</p>
+        </div>
+        <span class="text-xs font-semibold text-emerald-300 bg-emerald-950/70 px-2.5 py-1 rounded-md border border-emerald-700/50">
+          -RM 13.00 / day
+        </span>
+      </div>
+
+      <svg class="w-full h-24 overflow-visible" viewBox="0 0 320 80">
+        <!-- Grid Lines -->
+        <line x1="0" y1="15" x2="320" y2="15" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+        <line x1="0" y1="45" x2="320" y2="45" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+        <line x1="0" y1="75" x2="320" y2="75" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+
+        <!-- Area Fill -->
+        <polygon
+          points="0,12 55,20 110,28 165,33 165,75 0,75"
+          fill="rgba(52, 211, 153, 0.15)"
+        />
+
+        <!-- Actual Balance Line -->
+        <polyline
+          fill="none"
+          stroke="#34d399"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          points="0,12 55,20 110,28 165,33"
+        />
+
+        <!-- Projected Linear Regression Dashed Line -->
+        <line
+          x1="165"
+          y1="33"
+          x2="310"
+          y2="68"
+          stroke="#fbbf24"
+          stroke-width="2"
+          stroke-dasharray="5 5"
+          stroke-linecap="round"
+        />
+
+        <!-- Data Nodes -->
+        <circle cx="0" cy="12" r="3.5" fill="#34d399" />
+        <circle cx="55" cy="20" r="3.5" fill="#34d399" />
+        <circle cx="110" cy="28" r="3.5" fill="#34d399" />
+        <circle cx="165" cy="33" r="4" fill="#ffffff" stroke="#34d399" stroke-width="2" />
+        <circle cx="310" cy="68" r="3.5" fill="#fbbf24" />
+      </svg>
+    </div>
+  </div>
+
+  <!-- Bottom Footer Note -->
+  <div class="relative z-10 flex items-center justify-between text-xs text-emerald-200/70 border-t border-white/10 pt-4">
+    <span>Built for University Students</span>
+    <span>Real-Time MYT Tracking • CSV Export</span>
+  </div>
+</div>

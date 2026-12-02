@@ -1,7 +1,6 @@
 import calendar
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-import math
 import os
 
 from flask import (
@@ -14,10 +13,10 @@ from flask import (
     url_for,
 )
 from flask_sqlalchemy import SQLAlchemy
-import numpy as np
-from sklearn.linear_model import LinearRegression
 from sqlalchemy.engine.url import make_url
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from ml_model import predict_pokai_ml
 
 # ----------------------------------------------------------------------
 # MALAYSIA TIMEZONE
@@ -150,7 +149,7 @@ class Budget(db.Model):
 
 
 # ----------------------------------------------------------------------
-# HELPER FUNCTIONS & MACHINE LEARNING PREDICTION ENGINE
+# HELPER FUNCTIONS
 # ----------------------------------------------------------------------
 def get_current_student():
     """Retrieves current logged in student from session."""
@@ -158,107 +157,6 @@ def get_current_student():
     if not student_id:
         return None
     return Student.query.get(student_id)
-
-
-def predict_pokai_ml(
-    transactions, total_budget, remaining_balance, now, total_days_in_month, days_left_in_month
-):
-    """
-    Trains a scikit-learn LinearRegression model on the student's daily
-    balance trajectory to predict the exact Pokai (zero-balance) date.
-    """
-    expense_txs = [t for t in transactions if t.transaction_type != "Income"]
-
-    # Case 1: Already out of funds
-    if remaining_balance <= 0:
-        total_spent = sum(t.amount for t in expense_txs)
-        return {
-            "days_until_pokai": 0,
-            "pokai_date_str": "Already Pokai!",
-            "pokai_status": "danger",
-            "avg_daily_spend": round(total_spent, 2),
-        }
-
-    # Case 2: No expenses recorded yet
-    if not expense_txs:
-        return {
-            "days_until_pokai": days_left_in_month,
-            "pokai_date_str": "Safe for now",
-            "pokai_status": "safe",
-            "avg_daily_spend": 0.0,
-        }
-
-    # Parse transaction dates and determine active tracking window
-    parsed_txs = []
-    for tx in transactions:
-        try:
-            tx_date = datetime.strptime(
-                tx.created_at, "%Y-%m-%d %H:%M:%S"
-            ).date()
-        except Exception:
-            tx_date = now.date()
-        change = tx.amount if tx.transaction_type == "Income" else -tx.amount
-        parsed_txs.append((tx_date, change))
-
-    first_tx_date = min(d for d, _ in parsed_txs)
-    active_days = max(1, (now.date() - first_tx_date).days + 1)
-
-    # Aggregate net cash-flow per active day index (1 .. active_days)
-    daily_net = defaultdict(float)
-    for tx_date, change in parsed_txs:
-        day_idx = max(1, (tx_date - first_tx_date).days + 1)
-        daily_net[day_idx] += change
-
-    # Build time-series arrays: Day 0 = initial budget, Day 1..N = daily balances
-    day_indices = [0]
-    balance_history = [float(total_budget)]
-    running_bal = float(total_budget)
-
-    for d in range(1, active_days + 1):
-        running_bal += daily_net[d]
-        day_indices.append(d)
-        balance_history.append(running_bal)
-
-    # Reshape into 2D feature matrix X and 1D target vector y for scikit-learn
-    X = np.array(day_indices, dtype=float).reshape(-1, 1)
-    y = np.array(balance_history, dtype=float)
-
-    # Fit Ordinary Least Squares Linear Regression model
-    lr_model = LinearRegression()
-    lr_model.fit(X, y)
-
-    slope = float(lr_model.coef_[0])          # Daily rate of balance change (RM/day)
-    intercept = float(lr_model.intercept_)    # Fitted starting balance (RM)
-
-    # If slope >= 0 (income exceeds expenses), balance is not depleting
-    if slope >= 0:
-        total_spent = sum(t.amount for t in expense_txs)
-        return {
-            "days_until_pokai": days_left_in_month,
-            "pokai_date_str": "Safe for now",
-            "pokai_status": "safe",
-            "avg_daily_spend": round(total_spent / active_days, 2),
-        }
-
-    # Solve fitted linear equation (0 = slope * x_zero + intercept) for zero-balance day
-    avg_daily_burn = abs(slope)
-    x_zero = -intercept / slope
-    days_until_pokai = max(1, math.ceil(x_zero - active_days))
-
-    if days_until_pokai > (total_days_in_month - now.day):
-        pokai_date_str = f"Safe (Beyond {now.strftime('%b')} {total_days_in_month})"
-        pokai_status = "safe"
-    else:
-        pokai_dt = now + timedelta(days=days_until_pokai)
-        pokai_date_str = pokai_dt.strftime("%Y-%m-%d")
-        pokai_status = "danger" if days_until_pokai <= 2 else "warning"
-
-    return {
-        "days_until_pokai": days_until_pokai,
-        "pokai_date_str": pokai_date_str,
-        "pokai_status": pokai_status,
-        "avg_daily_spend": round(avg_daily_burn, 2),
-    }
 
 
 # ----------------------------------------------------------------------
@@ -479,7 +377,7 @@ def show_dashboard():
         else 0.0
     )
 
-    # Run scikit-learn Linear Regression prediction
+    # Call scikit-learn Linear Regression model from ml_model.py
     ml_result = predict_pokai_ml(
         transactions=transactions,
         total_budget=total_budget,
@@ -640,7 +538,50 @@ def export_csv():
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+@app.route("/edit-transaction/<int:transaction_id>", methods=["POST"])
+def edit_transaction(transaction_id):
+    student = get_current_student()
+    if not student:
+        return redirect(url_for("login"))
 
+    tx = Transaction.query.filter_by(
+        transaction_id=transaction_id, student_id=student.student_id
+    ).first_or_404()
+
+    try:
+        amount = float(request.form.get("amount", tx.amount))
+    except (TypeError, ValueError):
+        amount = tx.amount
+
+    if amount > 0:
+        tx.amount = round(amount, 2)
+
+    tx.description = request.form.get("description", "").strip()
+    flow_type = request.form.get("flow_type", "Expense")
+
+    tx.transaction_type = (
+        "Income"
+        if flow_type == "Income"
+        else request.form.get("transaction_type", "General")
+    )
+
+    db.session.commit()
+    return redirect(url_for("show_history"))
+
+
+@app.route("/delete-transaction/<int:transaction_id>", methods=["POST"])
+def delete_transaction(transaction_id):
+    student = get_current_student()
+    if not student:
+        return redirect(url_for("login"))
+
+    tx = Transaction.query.filter_by(
+        transaction_id=transaction_id, student_id=student.student_id
+    ).first_or_404()
+
+    db.session.delete(tx)
+    db.session.commit()
+    return redirect(url_for("show_history"))
 
 # ----------------------------------------------------------------------
 # TRANSACTION CREATION ROUTE

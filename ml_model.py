@@ -1,111 +1,112 @@
-import calendar
+from collections import defaultdict
 from datetime import datetime, timedelta
+import math
+
 import numpy as np
-import pandas as pd
 from sklearn.linear_model import LinearRegression
 
 
-def predict_pokai_status(transactions, total_budget, student_id=None):
-    today = datetime.now().date()
-    _, total_days_in_month = calendar.monthrange(today.year, today.month)
-    days_left_in_month = max(1, total_days_in_month - today.day + 1)
+def predict_pokai_ml(
+    transactions,
+    total_budget,
+    remaining_balance,
+    now,
+    total_days_in_month,
+    days_left_in_month,
+):
+    """
+    Trains a scikit-learn LinearRegression model on the student's daily
+    balance trajectory to predict the exact Pokai (zero-balance) date.
+    """
+    expense_txs = [t for t in transactions if t.transaction_type != "Income"]
 
-    # 1. Empty/Invalid state guard
-    if not transactions or total_budget <= 0:
+    # 1. Guard: Already out of funds
+    if remaining_balance <= 0:
+        total_spent = sum(t.amount for t in expense_txs)
         return {
-            "total_budget": float(total_budget),
-            "current_spent": 0.0,
-            "remaining_budget": float(total_budget),
-            "daily_burn_rate": 0.0,
-            "recommended_daily_limit": round(
-                total_budget / days_left_in_month, 2
-            ),
-            "days_remaining_until_pokai": 999,
-            "predicted_date": "N/A",
-            "pokai_warning": False,
-            "message": "No transactions recorded yet.",
+            "days_until_pokai": 0,
+            "pokai_date_str": "Already Pokai!",
+            "pokai_status": "danger",
+            "avg_daily_spend": round(total_spent, 2),
         }
 
-    df = pd.DataFrame(transactions)
+    # 2. Guard: No expenses recorded yet
+    if not expense_txs:
+        return {
+            "days_until_pokai": days_left_in_month,
+            "pokai_date_str": "Safe for now",
+            "pokai_status": "safe",
+            "avg_daily_spend": 0.0,
+        }
 
-    # Ensure amount is float
-    df["amount"] = pd.to_numeric(df["amount"], errors="coerce").fillna(0.0)
+    # 3. Parse transaction dates and determine active tracking window
+    parsed_txs = []
+    for tx in transactions:
+        try:
+            tx_date = datetime.strptime(
+                tx.created_at, "%Y-%m-%d %H:%M:%S"
+            ).date()
+        except Exception:
+            tx_date = now.date()
+        change = tx.amount if tx.transaction_type == "Income" else -tx.amount
+        parsed_txs.append((tx_date, change))
 
-    # 2. Robust Datetime Conversion
-    # Convert 'created_at' column explicitly into datetime64 dtype
-    created_at_dt = pd.to_datetime(df["created_at"], errors="coerce")
+    first_tx_date = min(d for d, _ in parsed_txs)
+    active_days = max(1, (now.date() - first_tx_date).days + 1)
 
-    # If parsing completely failed for all rows, fall back to row sequence
-    if created_at_dt.isnull().all():
-        df["day_index"] = np.arange(1, len(df) + 1)
+    # 4. Aggregate net cash-flow per active day index (1 .. active_days)
+    daily_net = defaultdict(float)
+    for tx_date, change in parsed_txs:
+        day_idx = max(1, (tx_date - first_tx_date).days + 1)
+        daily_net[day_idx] += change
+
+    # 5. Build time-series arrays: Day 0 = initial budget, Day 1..N = daily balances
+    day_indices = [0]
+    balance_history = [float(total_budget)]
+    running_bal = float(total_budget)
+
+    for d in range(1, active_days + 1):
+        running_bal += daily_net[d]
+        day_indices.append(d)
+        balance_history.append(running_bal)
+
+    # 6. Reshape into 2D feature matrix X and 1D target vector y for scikit-learn
+    X = np.array(day_indices, dtype=float).reshape(-1, 1)
+    y = np.array(balance_history, dtype=float)
+
+    # 7. Fit Ordinary Least Squares Linear Regression model
+    lr_model = LinearRegression()
+    lr_model.fit(X, y)
+
+    slope = float(lr_model.coef_[0])        # Daily rate of balance change (RM/day)
+    intercept = float(lr_model.intercept_)  # Fitted starting balance (RM)
+
+    # 8. If slope >= 0 (income exceeds expenses), balance is not depleting
+    if slope >= 0:
+        total_spent = sum(t.amount for t in expense_txs)
+        return {
+            "days_until_pokai": days_left_in_month,
+            "pokai_date_str": "Safe for now",
+            "pokai_status": "safe",
+            "avg_daily_spend": round(total_spent / active_days, 2),
+        }
+
+    # 9. Solve fitted linear equation (0 = slope * x_zero + intercept) for zero-balance day
+    avg_daily_burn = abs(slope)
+    x_zero = -intercept / slope
+    days_until_pokai = max(1, math.ceil(x_zero - active_days))
+
+    if days_until_pokai > (total_days_in_month - now.day):
+        pokai_date_str = f"Safe (Beyond {now.strftime('%b')} {total_days_in_month})"
+        pokai_status = "safe"
     else:
-        # Fill missing single dates with current timestamp
-        created_at_dt = created_at_dt.fillna(pd.Timestamp.now())
-        df["created_at_dt"] = created_at_dt
-        df = df.sort_values("created_at_dt")
-
-        # Extract pure Python date objects safely
-        df["date_only"] = df["created_at_dt"].dt.date
-        min_date = df["date_only"].min()
-
-        # Calculate day index offset (Day 1, Day 2, etc.)
-        df["day_index"] = (
-            df["date_only"].apply(lambda d: (d - min_date).days) + 1
-        )
-
-    current_spent = float(df["amount"].sum())
-    remaining_budget = max(0.0, total_budget - current_spent)
-    recommended_daily_limit = round(remaining_budget / days_left_in_month, 2)
-
-    # 3. Daily aggregation for Linear Regression
-    daily_df = (
-        df.groupby("day_index")["amount"]
-        .sum()
-        .cumsum()
-        .reset_index(name="cumulative_spending")
-    )
-
-    X = daily_df[["day_index"]].values
-    y = daily_df["cumulative_spending"].values
-
-    model = LinearRegression()
-    model.fit(X, y)
-
-    daily_burn_rate = float(model.coef_[0])
-
-    if daily_burn_rate <= 0:
-        return {
-            "total_budget": float(total_budget),
-            "current_spent": round(current_spent, 2),
-            "remaining_budget": round(remaining_budget, 2),
-            "daily_burn_rate": 0.0,
-            "recommended_daily_limit": recommended_daily_limit,
-            "days_remaining_until_pokai": 999,
-            "predicted_date": "N/A",
-            "pokai_warning": False,
-            "message": "Spending rate is secure.",
-        }
-
-    intercept = float(model.intercept_)
-    target_day_index = (total_budget - intercept) / daily_burn_rate
-    current_day_index = daily_df["day_index"].max()
-
-    days_remaining_until_pokai = max(
-        0, int(np.ceil(target_day_index - current_day_index))
-    )
-    predicted_depletion_date = today + timedelta(
-        days=days_remaining_until_pokai
-    )
-
-    is_pokai_warning = days_remaining_until_pokai < days_left_in_month
+        pokai_dt = now + timedelta(days=days_until_pokai)
+        pokai_date_str = pokai_dt.strftime("%Y-%m-%d")
+        pokai_status = "danger" if days_until_pokai <= 2 else "warning"
 
     return {
-        "total_budget": float(total_budget),
-        "current_spent": round(current_spent, 2),
-        "remaining_budget": round(remaining_budget, 2),
-        "daily_burn_rate": round(daily_burn_rate, 2),
-        "recommended_daily_limit": recommended_daily_limit,
-        "days_remaining_until_pokai": days_remaining_until_pokai,
-        "predicted_date": predicted_depletion_date.strftime("%Y-%m-%d"),
-        "pokai_warning": is_pokai_warning,
+        "days_until_pokai": days_until_pokai,
+        "pokai_date_str": pokai_date_str,
+        "pokai_status": pokai_status,
+        "avg_daily_spend": round(avg_daily_burn, 2),
     }
